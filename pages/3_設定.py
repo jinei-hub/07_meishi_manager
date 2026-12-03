@@ -10,7 +10,7 @@ from auth import REMEMBER_DAYS, is_locked, logout, remember_status, require_logi
 from db.session import init_db, DATABASE_URL
 from mail import gmail
 from mail.gmail import GmailError
-from ocr.extract import DEFAULT_MODEL
+from ocr.extract import DEFAULT_MODEL, ExtractError, check_key
 from services import cards
 
 st.set_page_config(page_title="設定", page_icon=PAGE_ICON, layout="centered")
@@ -26,10 +26,27 @@ model = os.getenv("ANTHROPIC_MODEL", DEFAULT_MODEL)
 
 st.subheader("Claude API")
 if key_set:
+    # 「設定済み」は値があることしか言えない。失効したキーでも緑のまま出るので、
+    # 読み取りが落ちたらまず下の接続テストを押して切り分ける。
     st.success("ANTHROPIC_API_KEY: 設定済み")
+    st.caption("※ 値があることだけの表示です。使えるかどうかは下の接続テストで確かめてください。")
 else:
-    st.error("ANTHROPIC_API_KEY: 未設定 — .env に API キーを設定してください。")
+    st.error(
+        "ANTHROPIC_API_KEY: 未設定 — クラウドなら Settings → Secrets、"
+        "手元の Mac なら .env に API キーを設定してください。"
+    )
 st.write(f"使用モデル: `{model}`")
+
+if st.button("🔌 Claude 接続テスト"):
+    with st.spinner("Claude に接続しています…"):
+        try:
+            used = check_key()
+        except ExtractError as e:
+            st.error(str(e))
+        except Exception as e:  # noqa: BLE001
+            st.error(f"想定外のエラー: {e}")
+        else:
+            st.success(f"✅ キーは有効です（モデル `{used}` を利用できます）")
 
 st.subheader("データベース")
 # パスワードを伏せて種別・ホストのみ表示
@@ -90,7 +107,7 @@ if st.button("🔌 Gmail 接続テスト"):
 
 st.subheader("使い方")
 st.markdown(
-    "1. `.env` に `ANTHROPIC_API_KEY` を設定\n"
+    "1. `ANTHROPIC_API_KEY` を設定（クラウドは Secrets、手元は `.env`）\n"
     "2. 「名刺を登録」で撮影/アップロード → 「読み取る」→ 内容を確認/修正 → 「保存」\n"
     "3. 「一覧・検索」で検索・編集・削除、CSV/vCard エクスポート\n"
     "4. 「一覧・検索」の詳細欄からお礼メールの Gmail 下書きを作成"

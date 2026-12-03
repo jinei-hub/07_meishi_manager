@@ -125,6 +125,18 @@ EXTRACT_SCHEMA = {
 }
 
 
+# APIキーの置き場所は環境で違う。片方だけ案内すると、クラウドで動かしているのに
+# 手元の .env を探して迷うことになる（2026-12-03 に実際に起きた）。必ず両方を書く。
+KEY_LOCATION = (
+    "クラウドなら Streamlit Cloud の Settings → Secrets、"
+    "手元の Mac なら .env の ANTHROPIC_API_KEY を確認してください。"
+)
+KEY_DEAD = (
+    "APIキーが無効です（認証エラー）。キーが失効または削除された可能性があります。"
+    "console.anthropic.com で新しいキーを発行し、" + KEY_LOCATION
+)
+
+
 def current_model() -> str:
     """実際に使うモデル名。画像サイズの上限を合わせるために外から参照する。"""
     return os.getenv("ANTHROPIC_MODEL", DEFAULT_MODEL)
@@ -166,6 +178,47 @@ class ExtractError(Exception):
     """抽出の失敗（UI へ分かりやすく伝える用）。"""
 
 
+def check_key() -> str:
+    """APIキーが実際に通るか確かめ、使うモデル名を返す。駄目なら ExtractError。
+
+    設定ページの接続テスト用。「設定済み」の表示は環境変数があるかを見ているだけで、
+    キーが失効していても緑のまま出る。そのため読み取りを押して初めて気付くことになり、
+    しかもエラーがアプリ側の不具合に見える（2026-12-03 に実際に起きた）。
+    モデル情報の取得は画像を送らないので、ほぼ費用をかけずに確かめられる。
+    """
+    if not os.getenv("ANTHROPIC_API_KEY"):
+        raise ExtractError("ANTHROPIC_API_KEY が未設定です。" + KEY_LOCATION)
+
+    try:
+        import anthropic
+    except ImportError as e:
+        raise ExtractError(
+            "anthropic パッケージが未インストールです。"
+            "`pip install -r requirements.txt` を実行してください。"
+        ) from e
+
+    model = current_model()
+    try:
+        anthropic.Anthropic().models.retrieve(model)
+    except anthropic.AuthenticationError as e:
+        raise ExtractError(KEY_DEAD) from e
+    except anthropic.PermissionDeniedError as e:
+        raise ExtractError(
+            "キーは存在しますが、このモデルを使う権限がありません。"
+            "Anthropic Console でキーの権限と残高を確認してください。"
+        ) from e
+    except anthropic.NotFoundError as e:
+        raise ExtractError(
+            f"キーは有効ですが、モデル `{model}` が見つかりません。"
+            "ANTHROPIC_MODEL の指定を確認してください。"
+        ) from e
+    except anthropic.APIConnectionError as e:
+        raise ExtractError("Anthropic API への接続に失敗しました。ネットワークを確認してください。") from e
+    except anthropic.APIStatusError as e:
+        raise ExtractError(f"API エラー（{e.status_code}）: {e.message}") from e
+    return model
+
+
 def extract_cards(image_bytes: bytes, media_type: str = "image/jpeg",
                   model: str | None = None,
                   back_image_bytes: bytes | None = None) -> list[dict]:
@@ -181,9 +234,7 @@ def extract_cards(image_bytes: bytes, media_type: str = "image/jpeg",
         ExtractError: APIキー未設定・認証失敗・通信エラー・応答パース失敗など。
     """
     if not os.getenv("ANTHROPIC_API_KEY"):
-        raise ExtractError(
-            "ANTHROPIC_API_KEY が未設定です。.env に API キーを設定してください。"
-        )
+        raise ExtractError("ANTHROPIC_API_KEY が未設定です。" + KEY_LOCATION)
 
     try:
         import anthropic
@@ -234,7 +285,7 @@ def extract_cards(image_bytes: bytes, media_type: str = "image/jpeg",
             messages=[{"role": "user", "content": content}],
         )
     except anthropic.AuthenticationError as e:
-        raise ExtractError("APIキーが無効です（認証エラー）。.env の ANTHROPIC_API_KEY を確認してください。") from e
+        raise ExtractError(KEY_DEAD) from e
     except anthropic.RateLimitError as e:
         raise ExtractError("レート制限に達しました。しばらく待って再試行してください。") from e
     except anthropic.APIConnectionError as e:

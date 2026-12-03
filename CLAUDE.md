@@ -197,6 +197,12 @@ cp .env.example .env      # ANTHROPIC_API_KEY を記入（02_sns_analyser の値
 
 ## 注意
 - Vision 呼び出しは1名刺=1リクエストで API コストが発生する。
+- **`ANTHROPIC_API_KEY` は失効する。** 2026-12-03 に `02_sns_analyser` から流用していた
+  キーが 401 `invalid x-api-key` になり、本番で読み取りが全滅した（3プロジェクトが同じ
+  キーを共有していたので同時に止まる）。設定ページの **「🔌 Claude 接続テスト」**
+  （`ocr/extract.py` の `check_key()`）で切り分ける。緑の「設定済み」は値があることしか
+  言わないので、失効を見抜けない。キーの差し替え先はクラウドなら Settings → Secrets、
+  手元なら `.env`。**エラー文は必ず両方の置き場所を書く**（`KEY_LOCATION`）。
 - **OAuth 同意画面が「外部 + テスト」だと refresh_token が7日で失効する。**
   「内部」または「本番環境に公開」にしておくこと。失効時は設定ページの
   「🔌 Gmail 接続テスト」で検知できる。
